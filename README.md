@@ -18,7 +18,7 @@ DeepSeek Harness 本地插件：在输入框下方的统计行里查看当前供
 - 仓库：<https://github.com/Gutouoff/dsh-ai-usage-monitor>
 - 运行环境：DeepSeek Harness `0.3.0-rc.4`（`engines.dsh: ^0.3.0-rc.4`），安装的 pi-ai 为 `1.9.0`
 - 已在 `desktop` profile 中安装并启用，profile 的依赖通过 `link:` 指向本目录。
-- 运行测试：`npm test`（**98 项，全部通过**）。
+- 运行测试：`npm test`（**99 项，全部通过**）。
 - 开发验证用的 profile 只配置了 OpenCode Go 与 Vercel AI Gateway；新增适配器按官方文档与响应样例做协议/边界测试，**没有用不存在的凭据伪造“实测通过”**，也未对新增供应商做登录态端到端调用。
 
 ## 使用
@@ -136,6 +136,7 @@ Z.AI 的窗口标签按 `unit`/`number` 映射：小时配额（`unit=3`）显�
   - `monthlyPercent = clamp((granted - remaining) / granted × 100, 0, 100)`；`monthlyUsed = max(granted - remaining, 0)`。月度已用只从这一周期的授予额与剩余额计算，不拿 AI Gateway 的 `balance` 硬凑。
   - `window.percent = clamp(window.used / window.limit × 100, 0, 100)`，并保留 `window.used`、`window.limit`、`window.startedAt`、`window.resetsAt`。5 小时是滚动固定窗口，窗口内上限是月度 allowance 的 20%，所以百分比用 `used / limit`，不是 `used / granted`。
   - 这些字段缺失、为零/非法或套餐没有 5 小时窗口时，对应字段省略，不推算也不显示假百分比。旧版只有 `balance/total_used/token_pass.remaining` 的响应仍然兼容。
+- **2026-12-25 的实测差异（已知边界）**：同一时刻只读请求 `/v1/credits` 与 `/coding-agent/v1/credits` 都返回 `granted = "5"`、`remaining = "4.8466348496"`、`window.limit = "1"`、`window.used = "0.1533651504"`，两个重置时间也与 Vercel Token Pass 面板一致。按 API 计算：5 小时已用 `0.1533651504 / 1 = 15.34%`（面板显示 15% used），月度已用 `(5 - 4.8466348496) / 5 = 3.07%`（面板同屏却显示 `30% used`，约为 API 口径的 10 倍，恰好与 DeepSeek V4.1 Flash 在 Token Pass 上的 10× 额度倍率相同）；面板的 Pass 余额 `$4.85` 也与 API 的 `remaining` 吻合。Vercel 官方 CLI `fx` 的 [`token_pass.zig`](https://github.com/vercel-labs/fx/blob/main/src/usage/token_pass.zig) 注释明确将 `granted` 定义为“This month's grant: the plan price（或首月按比例）”、`remaining` 为本月剩余额度，CLI 显示的是 `$X left of $5` 而不是月度百分比。插件以 API 的 `granted`/`remaining` 为准，因此显示约 3% 而不是面板的 30%；这是 Vercel 面板月度条与自身 API 的口径不一致，不是插件读错余额。若 Vercel 后续修正 API 字段或明确新的口径，再更新解析与测试。
 - `totalUsed` 缺失时详情卡片仅省略“累计已用”；不改变 `balance` 仍可用的结论。
 - 金额按币种符号显示：常规金额保留两位小数；小于 `0.01` 的非零金额保留 4–6 位小数；小于 `0.000001` 的非零金额用紧凑科学计数法（如 `$4e-7`），零显示为 `$0.00` / `¥0.00`，不会把非零消费显示成零或出现负零。
 - 上游依据：Vercel 官方文档 [AI Gateway REST API Reference](https://vercel.com/docs/ai-gateway/sdks-and-apis/rest-api)、[Usage & Billing](https://vercel.com/docs/ai-gateway/observability-and-spend/usage) 与 [Token Pass](https://vercel.com/docs/ai-gateway/token-pass)；额度字段语义同时用当前账号的只读实测响应核对。
@@ -154,7 +155,7 @@ npm test
 
 - `test/providers.test.mjs`：供应商发现、方言识别、显示名与凭据引用（7 项）
 - `test/usage.test.mjs`：OpenCode Go 的解析、URL（含旧路径兼容与当前 `/inference/go` 路径）、缓存、并发合并与错误（24 项）
-- `test/credits.test.mjs`：Vercel 余额解析、Token Pass granted/window 百分比、缺失/非法字段容错、错误契约、凭据隔离与镜像主机边界、URL、缓存与并发（21 项）
+- `test/credits.test.mjs`：Vercel 余额解析、Token Pass granted/window 百分比、2026-12-25 真实响应样例（`granted=5 / remaining=4.8466348496 → 3.07%`，窗口 `15.34%`）回归、缺失/非法字段容错、错误契约、凭据隔离与镜像主机边界、URL、缓存与并发（22 项）
 - `test/balances.test.mjs`：官方目录 13 个 ID 的 kind/名称/凭据映射；DeepSeek 单/多币种、Moonshot 两区币种与内嵌失败、OpenRouter 限额/无限额、Hugging Face Credits、Xiaomi 按量与 Token Plan、MiniMax 两区与 Scale 单窗口/业务错误、Z.AI 两区 CREDIT_LIMIT/TOKENS_LIMIT/忽略 TIME_LIMIT、无 baseURL 的默认端点、畸形响应不入缓存、官方主机厂商键回退与 off-host 显式 `apiKeyEnv` 边界（16 项）
 - `test/client.test.mjs`：用轻量 React hook 驱动器执行真实 `client.js`，覆盖原有两个供应商的全部交互（简洁悬停、272px 紧凑卡、两行式指标、手动刷新/失败保留旧数据/恢复、候选与凭据、跟随会话等），并新增：通用钱包 CNY/USD/EUR、负向极小金额、primary 缺失回退首行、无假进度条；通用套餐自定义 id/label、默认首个窗口、警示只作用进度条；设置页新供应商徽章/跟随选项/仅两种旧方言有行内选择器；样式表无色值硬编码、文字不使用警示色、次级辅助文字用 secondary、272px 宽度与单条金额摘要带约束（30 项）
 

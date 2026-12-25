@@ -125,6 +125,50 @@ test('credits: Token Pass granted and 5-hour window become normalized real usage
   })
 })
 
+test('credits: live 2026-12-25 Token Pass sample follows API remaining/granted (not the dashboard 10x monthly figure)', async (t) => {
+  // Read-only GET /v1/credits on 2026-12-25 returned these numbers. Vercel's
+  // Token Pass dashboard showed "30% used" for the monthly bar while the API
+  // reported only $0.1533651504 spent of the $5 grant; /coding-agent/v1/credits
+  // returned the same values. Official fx CLI parser (vercel-labs/fx
+  // src/usage/token_pass.zig) documents granted as this month's grant and
+  // remaining as monthly credit left. Monthly usage stays API-derived.
+  const id = freshId('tokenpass-live-sample')
+  const payload = {
+    balance: '5',
+    total_used: '2.036615691',
+    token_pass: {
+      granted: '5',
+      remaining: '4.8466348496',
+      resets_at: '2027-01-19T08:00:00.000Z',
+      window: {
+        limit: '1',
+        used: '0.1533651504',
+        started_at: '2026-12-25T10:38:49.776Z',
+        resets_at: '2026-12-25T15:38:49.776Z',
+      },
+    },
+  }
+  await withCredits(t, {
+    credentials: { VERCELAI_API_KEY: 'vck-test' },
+    host: { descriptors: [providerDescriptor(id, { apiKeyEnv: 'VERCELAI_API_KEY' })], selection: { provider: id } },
+    handler: () => jsonResponse(payload),
+  }, async ({ server }) => {
+    const { body } = await server.get(USAGE_PATH)
+    assert.equal(body.ok, true)
+    const pass = body.credits.tokenPass
+    assert.equal(pass.granted, 5)
+    assert.equal(pass.remaining, 4.8466348496)
+    assert.equal(pass.monthlyUsed, 0.1533651504)
+    assert.ok(Math.abs(pass.monthlyPercent - 3.067303008) < 1e-9)
+    assert.equal(pass.window.limit, 1)
+    assert.equal(pass.window.used, 0.1533651504)
+    assert.ok(Math.abs(pass.window.percent - 15.33651504) < 1e-9)
+    assert.equal(pass.window.resetsAt, '2026-12-25T15:38:49.776Z')
+    assert.equal(pass.resetsAt, '2027-01-19T08:00:00.000Z')
+    assert.equal(Number((pass.granted - pass.remaining).toFixed(10)), pass.monthlyUsed, 'spent is exactly the drop in remaining monthly credit')
+  })
+})
+
 test('credits: missing or unusable Token Pass allowance fields are optional, never guessed', async (t) => {
   const cases = [
     { payload: { balance: '5', token_pass: { remaining: '4.50', granted: '5' } }, check: (pass) => { assert.equal(pass.monthlyPercent, 10); assert.equal(pass.window, undefined) } },
