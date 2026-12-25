@@ -1,5 +1,7 @@
 # AI 用量监控（`@local/opencode-go-quota`）
 
+[![test](https://github.com/Gutouoff/dsh-ai-usage-monitor/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/Gutouoff/dsh-ai-usage-monitor/actions/workflows/test.yml)
+
 DeepSeek Harness 本地插件：在输入框下方的统计行里查看当前供应商的真实余额、密钥用量或套餐额度。
 
 - **套餐额度**：OpenCode Go（5 小时 / 每周 / 每月）、Xiaomi Token Plan CN（周期 Credits）、MiniMax / MiniMax CN（M Plan 的 5 小时 / 每周窗口）、Z.AI / Z.AI Coding CN（GLM Coding Plan 的 5 小时 / 每周积分窗口）。
@@ -147,6 +149,8 @@ npm test
 ```
 
 测试不依赖 DSH 运行时，使用系统 Node 即可：
+
+仓库的 GitHub Actions（`.github/workflows/test.yml`）会在每次 push、Pull Request 或手动触发时，在 Ubuntu（Node 22 / 24）与 Windows（Node 22）上运行同样的语法检查和 `npm test`，不需要配置任何 Secrets。测试全部是离线的协议/UI 驱动测试，不调用供应商的真实接口。
 
 - `test/providers.test.mjs`：供应商发现、方言识别、显示名与凭据引用（7 项）
 - `test/usage.test.mjs`：OpenCode Go 的解析、URL（含旧路径兼容与当前 `/inference/go` 路径）、缓存、并发合并与错误（24 项）
