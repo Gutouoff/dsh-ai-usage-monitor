@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "AI Usage Monitor",
+    "description": "Shows real balances, spend, or plan quotas for OpenCode Go, Vercel AI Gateway, DeepSeek, Moonshot, OpenRouter, Hugging Face, Xiaomi, MiniMax, and Z.AI in the composer statistics row, with a concise hover summary and a click-open usage card."
+  }
+}

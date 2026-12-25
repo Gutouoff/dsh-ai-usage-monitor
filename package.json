@@ -1,0 +1,43 @@
+{
+  "name": "@local/opencode-go-quota",
+  "version": "1.5.0",
+  "private": true,
+  "type": "module",
+  "description": "Multi-provider AI balance and quota monitor (OpenCode Go, Vercel AI Gateway, DeepSeek, Moonshot, OpenRouter, Hugging Face, Xiaomi, MiniMax, Z.AI) in the composer statistics row",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Gutouoff/dsh-ai-usage-monitor.git"
+  },
+  "homepage": "https://github.com/Gutouoff/dsh-ai-usage-monitor#readme",
+  "bugs": {
+    "url": "https://github.com/Gutouoff/dsh-ai-usage-monitor/issues"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.4"
+  },
+  "scripts": {
+    "test": "node test/providers.test.mjs && node test/usage.test.mjs && node test/credits.test.mjs && node test/balances.test.mjs && node test/client.test.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "README.md",
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  }
+}

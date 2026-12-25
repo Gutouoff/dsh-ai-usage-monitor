@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "AI 用量监控",
+    "description": "在输入框下方统计行显示 OpenCode Go、Vercel AI Gateway、DeepSeek、Moonshot、OpenRouter、Hugging Face、小米、MiniMax、Z.AI 的真实余额、消费或套餐额度；悬停看摘要，点击看详情卡片。"
+  }
+}
