@@ -65,7 +65,7 @@ function expectedReset(iso) {
   const sameYear = date.getFullYear() === now.getFullYear()
   const sameDay = sameYear && date.getMonth() === now.getMonth() && date.getDate() === now.getDate()
   const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`
-  if (sameDay) return `重置于 ${clock}`
+  if (sameDay) return `重置于 ${clock}:${pad(date.getSeconds())}`
   const year = sameYear ? '' : `${date.getFullYear()}-`
   return `重置于 ${year}${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clock}`
 }
@@ -142,6 +142,8 @@ function loadClient({ meta, usage, prefs }) {
       },
       setInterval() { return 1 },
       clearInterval() {},
+      setTimeout(callback, delay) { return setTimeout(callback, delay) },
+      clearTimeout(id) { clearTimeout(id) },
       addEventListener: windowEvents.addEventListener,
       removeEventListener: windowEvents.removeEventListener,
     },
@@ -496,6 +498,8 @@ test('client: Vercel AI shows the API-derived 5-hour usage inline; hover is comp
 
     const metrics = allByClass(dialog, 'ogq-metric')
     assert.equal(metrics.length, 2)
+    assert.ok(metrics.every((metric) => !flattenText(metric).includes('$')), 'time windows are usage percentages, never dollar rows')
+    assert.ok(metrics.every((metric) => /%$/.test(flattenText(byClass(metric, 'ogq-metric-value')))))
     assert.equal(flattenText(byClass(metrics[0], 'ogq-metric-label')), '5 小时已用')
     assert.equal(flattenText(byClass(metrics[0], 'ogq-metric-value')), '27%')
     assert.ok(Math.abs(parseFloat(byClass(metrics[0], 'ogq-fill').props.style.width) - pass.window.percent) < 1e-9)
@@ -518,6 +522,104 @@ test('client: Vercel AI shows the API-derived 5-hour usage inline; hover is comp
     assert.equal(refresh.type, 'button')
     assert.equal(refresh.props.disabled, false)
     assert.equal(flattenText(refresh), '刷新')
+  } finally {
+    view.unmount()
+  }
+})
+
+test('client: same-day reset times include seconds so a 23:38:49 boundary is not misread as already reset at 23:38', async () => {
+  const now = new Date()
+  const boundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 38, 49)
+  const usage = {
+    ...TOKEN_PASS_USAGE,
+    credits: {
+      ...TOKEN_PASS_USAGE.credits,
+      tokenPass: {
+        ...TOKEN_PASS_USAGE.credits.tokenPass,
+        window: { ...TOKEN_PASS_USAGE.credits.tokenPass.window, resetsAt: boundary.toISOString() },
+      },
+    },
+  }
+  const client = loadClient({ meta: META_VERCEL, usage })
+  const view = await client.mount('conversation.composer.dock')
+  try {
+    findNode(view.tree, isTrigger).props.onClick()
+    await view.flush()
+    const dialog = findNode(view.tree, (node) => node.props.role === 'dialog')
+    const metric = allByClass(dialog, 'ogq-metric')[0]
+    assert.equal(flattenText(byClass(metric, 'ogq-reset')), '重置于 23:38:49', 'same-day window boundary shows seconds, matching the API resets_at')
+  } finally {
+    view.unmount()
+  }
+})
+
+test('client: a window reset triggers a quiet cache-bypassing refresh and replaces the old reading automatically', async () => {
+  const soon = new Date(Date.now() + 200).toISOString()
+  const nextWindowReset = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString()
+  const oldUsage = {
+    ...TOKEN_PASS_USAGE,
+    fetchedAt: Date.now(),
+    credits: {
+      ...TOKEN_PASS_USAGE.credits,
+      tokenPass: {
+        ...TOKEN_PASS_USAGE.credits.tokenPass,
+        window: { ...TOKEN_PASS_USAGE.credits.tokenPass.window, percent: 15.3365, used: 0.1533651504, resetsAt: soon },
+      },
+    },
+  }
+  const freshUsage = {
+    ok: true,
+    kind: 'credits',
+    provider: 'vercelai',
+    providerName: 'Vercel AI',
+    credits: {
+      balance: 5,
+      totalUsed: 2.13,
+      currency: 'USD',
+      tokenPass: {
+        remaining: 4.9,
+        granted: 5,
+        resetsAt: '2027-01-19T08:00:00.000Z',
+        monthlyUsed: 0.1,
+        monthlyPercent: 2,
+        window: { limit: 1, used: 0.01, percent: 1, startedAt: soon, resetsAt: nextWindowReset },
+      },
+    },
+    fetchedAt: Date.now(),
+  }
+  let forced = 0
+  const client = loadClient({
+    meta: META_VERCEL,
+    usage: (url) => {
+      if (url.includes('refresh=1')) {
+        forced += 1
+        return freshUsage
+      }
+      return oldUsage
+    },
+  })
+  const view = await client.mount('conversation.composer.dock')
+  try {
+    assert.equal(flattenText(findNode(view.tree, isTrigger)), 'Vercel AI15.3%')
+    assert.equal(forced, 0, 'no refresh before the boundary')
+    const deadline = Date.now() + 3500
+    while (Date.now() < deadline) {
+      await view.flush()
+      const trigger = findNode(view.tree, isTrigger)
+      if (forced > 0 && flattenText(trigger) === 'Vercel AI1%') break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.ok(forced >= 1, 'boundary refresh bypasses the Host cache with refresh=1')
+    assert.ok(client.calls.some((call) => call.url === '/api/opencode-go-quota/usage?provider=vercelai&refresh=1'))
+    const trigger = findNode(view.tree, isTrigger)
+    assert.equal(flattenText(trigger), 'Vercel AI1%', 'new window reading replaces the old percentage without user action')
+    assert.equal(trigger.props['aria-busy'], false, 'boundary refresh stays quiet instead of dimming the trigger')
+    trigger.props.onClick()
+    await view.flush()
+    const dialog = findNode(view.tree, (node) => node.props.role === 'dialog')
+    assert.equal(flattenText(byClass(allByClass(dialog, 'ogq-metric')[0], 'ogq-metric-value')), '1%')
+    assert.equal(flattenText(byClass(allByClass(dialog, 'ogq-metric')[0], 'ogq-reset')), expectedReset(nextWindowReset))
+    assert.equal(flattenText(byClass(allByClass(dialog, 'ogq-metric')[1], 'ogq-metric-value')), '2%')
   } finally {
     view.unmount()
   }

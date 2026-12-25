@@ -270,8 +270,9 @@ window.__ModuleLoader__.load({
       const sameDay = sameYear
         && date.getMonth() === now.getMonth()
         && date.getDate() === now.getDate()
+      // Same-day boundaries include seconds: 23:38:49 is not yet reset at 23:38:00.
       const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`
-      if (sameDay) return `重置于 ${clock}`
+      if (sameDay) return `重置于 ${clock}:${pad(date.getSeconds())}`
       const year = sameYear ? '' : `${date.getFullYear()}-`
       return `重置于 ${year}${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clock}`
     }
@@ -394,6 +395,26 @@ window.__ModuleLoader__.load({
         })
       })
       return rows
+    }
+
+    /** Every reset boundary carried by a quota/credits payload, ascending. */
+    function resetTimesOf(usage) {
+      if (!usage || typeof usage !== 'object') return []
+      const times = []
+      const push = (raw) => {
+        if (typeof raw !== 'string' || raw === '') return
+        const ms = Date.parse(raw)
+        if (Number.isFinite(ms)) times.push(ms)
+      }
+      if (Array.isArray(usage.periods)) {
+        for (const period of usage.periods) if (period && typeof period === 'object') push(period.resetsAt)
+      }
+      const pass = usage.credits && usage.credits.tokenPass
+      if (pass && typeof pass === 'object') {
+        push(pass.resetsAt)
+        if (pass.window && typeof pass.window === 'object') push(pass.window.resetsAt)
+      }
+      return [...new Set(times)].sort((a, b) => a - b)
     }
 
     /** Inline choices are kept per dialect, so the settings page needs no active-session guess. */
@@ -749,7 +770,9 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = React.useState(false)
       const [busy, setBusy] = React.useState(false)
       const [tick, setTick] = React.useState(0)
+      const [scheduleTick, setScheduleTick] = React.useState(0)
       const forceRef = React.useRef(false)
+      const boundaryRef = React.useRef(false)
       const rootRef = React.useRef(null)
       const lastGoodRef = React.useRef(null)
 
@@ -757,12 +780,14 @@ window.__ModuleLoader__.load({
         let alive = true
         let generation = 0
         const force = forceRef.current
+        const bypassCache = boundaryRef.current
         forceRef.current = false
-        const load = (forceNow) => {
+        boundaryRef.current = false
+        const load = (forceNow, bypass = false) => {
           const run = ++generation
           // Only an explicit refresh dims the control; passive revalidation stays quiet.
           if (forceNow === true) setBusy(true)
-          snapshot(current, forceNow, liveProvider)
+          snapshot(current, forceNow === true || bypass === true, liveProvider)
             .then((next) => {
               if (!alive || run !== generation) return
               if (next.mode === 'ready' && next.usage && next.usage.ok === true) {
@@ -798,7 +823,7 @@ window.__ModuleLoader__.load({
             })
             .finally(() => { if (alive && run === generation) setBusy(false) })
         }
-        load(force)
+        load(force, bypassCache)
         const onWake = () => load(false)
         const onVisibility = () => { if (!document.hidden) load(false) }
         const timer = window.setInterval(() => load(false), Math.max(15_000, current.refreshMs || DEFAULTS.refreshMs))
@@ -813,6 +838,28 @@ window.__ModuleLoader__.load({
           document.removeEventListener('visibilitychange', onVisibility)
         }
       }, [current.refreshMs, current.follow, liveProvider, tick])
+
+      // Refresh exactly when a window rolls over. The Host cache is bypassed so
+      // a cached pre-reset payload cannot keep showing the old percentage.
+      React.useEffect(() => {
+        if (state.status !== 'ready' || !state.usage) return undefined
+        const now = Date.now()
+        const future = resetTimesOf(state.usage).filter((ms) => ms > now)
+        if (future.length === 0) return undefined
+        const nextAt = future[0]
+        const MAX_WAIT_MS = 2_000_000_000
+        const wait = Math.min(Math.max(0, nextAt - now) + 1000, MAX_WAIT_MS)
+        const timer = window.setTimeout(() => {
+          if (Date.now() + 500 < nextAt) {
+            // Very long timers are re-armed in chunks without touching the network.
+            setScheduleTick((value) => value + 1)
+            return
+          }
+          boundaryRef.current = true
+          setTick((value) => value + 1)
+        }, wait)
+        return () => window.clearTimeout(timer)
+      }, [state.status, state.usage, scheduleTick])
 
       React.useEffect(() => {
         if (!open) return undefined

@@ -1,6 +1,6 @@
 {
   "name": "@local/opencode-go-quota",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "private": true,
   "type": "module",
   "description": "Multi-provider AI balance and quota monitor (OpenCode Go, Vercel AI Gateway, DeepSeek, Moonshot, OpenRouter, Hugging Face, Xiaomi, MiniMax, Z.AI) in the composer statistics row",
