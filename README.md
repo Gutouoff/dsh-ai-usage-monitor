@@ -14,9 +14,9 @@ DeepSeek Harness 本地插件：在输入框下方的统计行里查看当前供
 
 ## 当前状态
 
-- 版本：`1.5.1`（窗口重置即时刷新 + 当日重置时间显示到秒；所有时间窗口只显示用量百分比）
+- 版本：`1.5.2`（兼容 DSH `0.4.0-alpha.1`；保留窗口重置即时刷新与纯用量百分比显示）
 - 仓库：<https://github.com/Gutouoff/dsh-ai-usage-monitor>
-- 运行环境：DeepSeek Harness `0.3.0-rc.4`（`engines.dsh: ^0.3.0-rc.4`），安装的 pi-ai 为 `1.9.0`
+- 运行环境：DeepSeek Harness `0.4.0-alpha.1`（`engines.dsh: ^0.4.0-alpha.1`），安装的 pi-ai 为 `1.11.0`
 - 已在 `desktop` profile 中安装并启用，profile 的依赖通过 `link:` 指向本目录。
 - 运行测试：`npm test`（**101 项，全部通过**）。
 - 开发验证用的 profile 只配置了 OpenCode Go 与 Vercel AI Gateway；新增适配器按官方文档与响应样例做协议/边界测试，**没有用不存在的凭据伪造“实测通过”**，也未对新增供应商做登录态端到端调用。
