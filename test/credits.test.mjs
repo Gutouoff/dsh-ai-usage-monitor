@@ -11,7 +11,7 @@ import {
   waitFor,
 } from './harness.mjs'
 
-const USAGE_PATH = '/api/opencode-go-quota/usage'
+const USAGE_PATH = '/api/ai-usage-monitor/usage'
 const DEFAULT_URL = 'https://ai-gateway.vercel.sh/v1/credits'
 const CREDITS = {
   balance: '95.50',

@@ -31,7 +31,7 @@ test('providers: reports every configured provider with its usage dialect', asyn
     selection: { provider: 'opencode-go', model: 'deepseek-v4.1-flash' },
     registered: [{ id: 'opencode-go', name: 'OpenCode Go' }],
   }, async (server) => {
-    const { status, body } = await server.get('/api/opencode-go-quota/providers')
+    const { status, body } = await server.get('/api/ai-usage-monitor/providers')
     assert.equal(status, 200)
     assert.equal(body.ok, true)
     assert.deepEqual(body.current, { provider: 'opencode-go', model: 'deepseek-v4.1-flash' })
@@ -60,7 +60,7 @@ test('providers: prefers the registered route name for unknown products', async 
     descriptors: [providerDescriptor('my-gateway', { models: [{ id: 'x' }] })],
     registered: [{ id: 'my-gateway', name: 'My Gateway' }],
   }, async (server) => {
-    const { body } = await server.get('/api/opencode-go-quota/providers')
+    const { body } = await server.get('/api/ai-usage-monitor/providers')
     assert.equal(body.providers[0].displayName, 'My Gateway')
   })
 })
@@ -70,7 +70,7 @@ test('providers: registered name identical to the id is prettified instead', asy
     descriptors: [providerDescriptor('acme-ai', {})],
     registered: [{ id: 'acme-ai', name: 'ACME-AI' }],
   }, async (server) => {
-    const { body } = await server.get('/api/opencode-go-quota/providers')
+    const { body } = await server.get('/api/ai-usage-monitor/providers')
     assert.equal(body.providers[0].displayName, 'Acme AI')
   })
 })
@@ -81,14 +81,14 @@ test('providers: only string model ids survive, non-string entries are dropped',
       models: [{ id: 'gpt-6-astra' }, { id: 42 }, null, { name: 'no id' }],
     })],
   }, async (server) => {
-    const { body } = await server.get('/api/opencode-go-quota/providers')
+    const { body } = await server.get('/api/ai-usage-monitor/providers')
     assert.deepEqual(body.providers[0].models, ['gpt-6-astra'])
   })
 })
 
 test('providers: no configured providers is an empty success, not an error', async (t) => {
   await withServer({ descriptors: [] }, async (server) => {
-    const { status, body } = await server.get('/api/opencode-go-quota/providers')
+    const { status, body } = await server.get('/api/ai-usage-monitor/providers')
     assert.equal(status, 200)
     assert.equal(body.ok, true)
     assert.deepEqual(body.providers, [])
@@ -98,7 +98,7 @@ test('providers: no configured providers is an empty success, not an error', asy
 
 test('providers: a throwing settings service degrades to an empty list', async (t) => {
   await withServer({ describeThrows: true }, async (server) => {
-    const { status, body } = await server.get('/api/opencode-go-quota/providers')
+    const { status, body } = await server.get('/api/ai-usage-monitor/providers')
     assert.equal(status, 200)
     assert.equal(body.ok, true)
     assert.deepEqual(body.providers, [])
@@ -132,7 +132,7 @@ test('providers: recognises Vercel AI Gateway by route id or gateway host', asyn
       { id: 'company-gateway', name: 'Company Gateway' },
     ],
   }, async (server) => {
-    const { body } = await server.get('/api/opencode-go-quota/providers')
+    const { body } = await server.get('/api/ai-usage-monitor/providers')
     assert.equal(body.ok, true)
     assert.deepEqual(body.current, { provider: 'vercelai', model: 'deepseek/deepseek-v4.1-flash-1214' })
 

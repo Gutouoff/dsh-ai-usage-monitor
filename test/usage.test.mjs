@@ -12,7 +12,7 @@ import {
   waitFor,
 } from './harness.mjs'
 
-const USAGE_PATH = '/api/opencode-go-quota/usage'
+const USAGE_PATH = '/api/ai-usage-monitor/usage'
 const DEFAULT_URL = 'https://opencode.ai/inference/go/v1/usage'
 
 /** Every test gets its own provider id so the module-level cache cannot bleed. */

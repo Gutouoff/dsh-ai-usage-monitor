@@ -9,8 +9,8 @@ import {
   startServer,
 } from './harness.mjs'
 
-const USAGE_PATH = '/api/opencode-go-quota/usage'
-const PROVIDERS_PATH = '/api/opencode-go-quota/providers'
+const USAGE_PATH = '/api/ai-usage-monitor/usage'
+const PROVIDERS_PATH = '/api/ai-usage-monitor/providers'
 
 let sequence = 0
 function freshId(label) {

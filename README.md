@@ -1,4 +1,4 @@
-# AI 用量监控（`@local/opencode-go-quota`）
+# AI 用量监控（`@local/ai-usage-monitor`）
 
 [![test](https://github.com/Gutouoff/dsh-ai-usage-monitor/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/Gutouoff/dsh-ai-usage-monitor/actions/workflows/test.yml)
 
@@ -8,17 +8,17 @@ DeepSeek Harness 本地插件：在输入框下方的统计行里查看当前供
 - **余额 / 密钥用量**：DeepSeek（人民币 / 美元余额与充值、赠送明细）、Moonshot AI / CN（可用、代金券、现金余额）、Xiaomi MiMo 按量（现金、赠金、冻结、授信）、Hugging Face Credits、OpenRouter 密钥限额与已用。
 - **Vercel AI Gateway**：优先显示 Token Pass 的 **5 小时已用 / 月度已用百分比**（取 API 返回的 `granted`、`remaining`、`window.limit`、`window.used` 计算，不是从余额猜的），卡片里同时列出重置时间、网关余额、累计已用与 Pass 余额；没有 Token Pass 时回退到美元余额。
 - **界面**：统计项采用与原生 ContextMeter 一致的细圆环；悬停只弹原生风格的小气泡，点击才展开一张 **272px 宽的紧凑卡片**。百分比套餐每项只占两行（标签 + 重置时间 + 加粗百分比 / 4px 进度条）；纯金额供应商只显示一条圆角钱包摘要带，不伪造进度条或百分比。被动轮询/悬停不会让统计项闪一下变暗，只有手动刷新才显示忙碌态。同一供应商刷新失败时保留上次成功读数并在卡片里明确标注。
-- 原来的 `localStorage` 偏好（`opencode-go-quota.prefs`）和设置项原样沿用。OpenCode Go 与 Vercel AI 继续分别保存行内指标（`inlineByKind`）；新增供应商首期使用默认主指标（主余额或首个窗口），不增加额外选择行。
+- 原来的 `localStorage` 偏好和设置项原样沿用，新版本保存在 `ai-usage-monitor.prefs`；从旧键 `opencode-go-quota.prefs` 首次读取时会自动沿用原有选择，下次修改设置时写入新键。OpenCode Go 与 Vercel AI 继续分别保存行内指标（`inlineByKind`）；新增供应商首期使用默认主指标（主余额或首个窗口），不增加额外选择行。
 
-插件内部包名和路由仍叫 `opencode-go-quota`，这是为了原地恢复原有安装和偏好；界面名称已改为 **AI 用量 / AI 用量监控**。
+插件的包名、组件 id、API 路由和样式标记统一使用中性的 `ai-usage-monitor` / `@local/ai-usage-monitor`，不再把某个厂商名当作插件名；界面名称仍为 **AI 用量 / AI 用量监控**。
 
 ## 当前状态
 
-- 版本：`1.5.2`（兼容 DSH `0.4.0-alpha.1`；保留窗口重置即时刷新与纯用量百分比显示）
+- 版本：`1.6.0`（中性插件命名 + 可切换的绝对时间 / 实时倒计时重置显示）
 - 仓库：<https://github.com/Gutouoff/dsh-ai-usage-monitor>
-- 运行环境：DeepSeek Harness `0.4.0-alpha.1`（`engines.dsh: ^0.4.0-alpha.1`），安装的 pi-ai 为 `1.11.0`
+- 运行环境：DeepSeek Harness `0.4.1-alpha.1`（`engines.dsh: ^0.4.1-alpha.1`），安装的 pi-ai 为 `1.11.0`
 - 已在 `desktop` profile 中安装并启用，profile 的依赖通过 `link:` 指向本目录。
-- 运行测试：`npm test`（**101 项，全部通过**）。
+- 运行测试：`npm test`（**104 项，全部通过**）。
 - 开发验证用的 profile 只配置了 OpenCode Go 与 Vercel AI Gateway；新增适配器按官方文档与响应样例做协议/边界测试，**没有用不存在的凭据伪造“实测通过”**，也未对新增供应商做登录态端到端调用。
 
 ## 使用
@@ -26,7 +26,7 @@ DeepSeek Harness 本地插件：在输入框下方的统计行里查看当前供
 1. 打开任意会话；输入框下方统计行右侧出现当前供应商的主指标。例如 `OpenCode Go 4%`、`Vercel AI 27%`、`MiniMax 8%`（带 14px 进度环），或 `DeepSeek ¥110.00`、`OpenRouter $7.50`（纯金额不画环）。
 2. 鼠标悬停或键盘聚焦：只显示一条原生风格摘要气泡。百分比套餐形如 `5 小时 1% · 每周 71% · 每月 77%`；钱包只显示主余额（DeepSeek 多币种时每个币种的主余额各一项，如 `CNY 总余额 ¥110.00 · USD 总余额 $5.50`）。查询失败（缺凭据、权限不足、HTTP 错误等）时显示具体原因，并通过 `aria-describedby` 关联到触发按钮。
 3. 单击：打开/收起紧凑详情卡片（宽 272px，内边距 12/14/9px，头部图标 24px）。
-   - 百分比套餐：顶部是供应商名与 `额度窗口` / `Token Plan` / `M Plan` / `Coding Plan` 徽章；每个窗口只占两行：首行是标签 + 重置时间（当天显示到秒，如 `重置于 23:38:49`；跨日带日期、跨年带年份）+ 右对齐的加粗百分比，次行是 4px 细进度条。**所有时间窗口（5 小时 / 每周 / 每月 / 周期 Token Plan 等）只显示已用百分比，不在窗口行里显示金额**；金额只出现在独立的钱包余额区。警示/耗尽状态只改变进度填充色，不把数字染成低对比度颜色。
+   - 百分比套餐：顶部是供应商名与 `额度窗口` / `Token Plan` / `M Plan` / `Coding Plan` 徽章；每个窗口只占两行：首行是标签 + 重置时间 + 右对齐的加粗百分比，次行是 4px 细进度条。**重置时间可在设置页切换**：默认是具体时刻（当天显示到秒，如 `重置于 23:38:49`；跨日带日期、跨年带年份），或实时倒计时（如 `还有 11:45:14 重置`，每秒更新一次）。**所有时间窗口（5 小时 / 每周 / 每月 / 周期 Token Plan 等）只显示已用百分比，不在窗口行里显示金额**；金额只出现在独立的钱包余额区。警示/耗尽状态只改变进度填充色，不把数字染成低对比度颜色。
    - 钱包：顶部是 `账户余额` / `密钥用量` / `Credits 余额` 徽章；下方一条圆角摘要带按 2–3 栏自动排布真实条目（如总余额、充值余额、赠送余额；可用余额、代金券余额、现金余额；密钥剩余、限额、累计已用）。条目多于三栏时自动换行。
    - 页脚是更新时间 + 紧凑刷新按钮。小号重置/更新时间使用 secondary 文字 token。按 Esc 或点击外部收起。若想更少信息，可直接用悬停摘要。
 4. 卡片页脚的 **刷新** 按钮（键盘、触屏可用），或右键统计项：跳过宿主 30 秒缓存，立即重新查询上游。刷新中按钮禁用、图标旋转并显示“刷新中…”，旧数据保持可读；普通悬停/定时轮询不会让控件变暗闪烁。**到达任意窗口的 `resetsAt` 时（精确到秒），插件会自动绕过宿主缓存发起一次安静的后台刷新**：5 小时后窗口重置后几秒内就会从旧百分比切换到新窗口（新窗口等待首次请求时显示 0%）；Vercel Token Pass 的两个重置时间、MiniMax / Z.AI / OpenCode Go 的窗口均适用。若刷新失败且仍是同一供应商：继续显示上次成功读数，触发项加一个安静的状态小点，悬停显示失败原因，卡片顶部出现“刷新失败，显示上次数据：…”提示；再次刷新成功后自动清除。已知供应商失败时仍保留它的名字和口径徽章；完全未知的方言不猜徽章。
@@ -34,6 +34,7 @@ DeepSeek Harness 本地插件：在输入框下方的统计行里查看当前供
    - 跟随当前会话选中的模型对应的供应商（会话尚未记录选择时回退 profile 默认模型），或固定到某个已支持查询的供应商；候选项较多时这一组会在标签下方自动换行，不挤压设置说明；
    - 显示 / 隐藏统计项；
    - 行内显示哪一项（仅 OpenCode Go 与 Vercel AI 提供选择）：按方言分别保存，互不覆盖。OpenCode Go 可选 5 小时 / 每周 / 每月；Vercel AI 可选 5 小时 / 每月 / 余额 / 累计已用 / Token Pass 余额。设置页不依赖当前会话选了什么；
+   - **重置时间显示**：可选 `重置于 21:01:22`（具体时刻）或 `还有 11:45:14 重置`（实时倒计时，每秒刷新；超过 24 小时按总小时数显示）。默认具体时刻；选择保存在 `resetDisplay` 偏好里，所有供应商的窗口行统一生效；
    - 刷新间隔 30 秒 / 1 分钟 / 5 分钟（宿主另有 30 秒缓存与并发合并）。此外，悬停/聚焦控件、窗口重新聚焦、网络恢复、页面重新可见时会主动重新读取供应商发现与用量。
    - 所选指标在当前响应里不可用时自动回退：Vercel 金额类指标缺失先回退余额；使用量指标缺失时按 5 小时 → 月度 → 余额取可用项。新增供应商首期固定主指标为首个可用行。
 
@@ -107,8 +108,8 @@ Z.AI 的窗口标签按 `unit`/`number` 映射：小时配额（`unit=3`）显�
 
 ## Host 接口
 
-- `GET /api/opencode-go-quota/providers`：返回配置中每个 provider 的 `{ id, displayName, kind, credentialRef, models }` 以及 `current`。新 `kind`：`deepseek`、`moonshot`、`openrouter`、`huggingface`、`xiaomi`、`xiaomi-token-plan`、`minimax-plan`、`zai-plan`。
-- `GET /api/opencode-go-quota/usage[?provider=<id>&refresh=1]`
+- `GET /api/ai-usage-monitor/providers`：返回配置中每个 provider 的 `{ id, displayName, kind, credentialRef, models }` 以及 `current`。新 `kind`：`deepseek`、`moonshot`、`openrouter`、`huggingface`、`xiaomi`、`xiaomi-token-plan`、`minimax-plan`、`zai-plan`。
+- `GET /api/ai-usage-monitor/usage[?provider=<id>&refresh=1]`
   - OpenCode Go（`kind: 'quota'`）：`periods: [{ id: 'rolling'|'weekly'|'monthly', percent, status, resetsAt }]`（原契约不变）。
   - Vercel AI（`kind: 'credits'`）：`credits: { balance, totalUsed, currency: 'USD', tokenPass }`（原契约不变）。
   - 新增钱包（`kind: 'wallet'`）：`{ ok:true, kind:'wallet', provider, providerName, product, wallet:{ items:[{ id, label, amount, currency, primary? }] }, fetchedAt }`。`amount` 为数字，`currency` 为 `USD`/`CNY` 等 ISO 代码；只有 `primary:true` 的行进入悬停摘要与默认行内值（若 API 没有主余额，前端回退第一行）。
@@ -158,16 +159,16 @@ npm test
 - `test/usage.test.mjs`：OpenCode Go 的解析、URL（含旧路径兼容与当前 `/inference/go` 路径）、缓存、并发合并与错误（24 项）
 - `test/credits.test.mjs`：Vercel 余额解析、Token Pass granted/window 百分比、2026-12-25 真实响应样例（`granted=5 / remaining=4.8466348496 → 3.07%`，窗口 `15.34%`）回归、缺失/非法字段容错、错误契约、凭据隔离与镜像主机边界、URL、缓存与并发（22 项）
 - `test/balances.test.mjs`：官方目录 13 个 ID 的 kind/名称/凭据映射；DeepSeek 单/多币种、Moonshot 两区币种与内嵌失败、OpenRouter 限额/无限额、Hugging Face Credits、Xiaomi 按量与 Token Plan、MiniMax 两区与 Scale 单窗口/业务错误、Z.AI 两区 CREDIT_LIMIT/TOKENS_LIMIT/忽略 TIME_LIMIT、无 baseURL 的默认端点、畸形响应不入缓存、官方主机厂商键回退与 off-host 显式 `apiKeyEnv` 边界（16 项）
-- `test/client.test.mjs`：用轻量 React hook 驱动器执行真实 `client.js`，覆盖原有两个供应商的全部交互（简洁悬停、272px 紧凑卡、两行式指标、手动刷新/失败保留旧数据/恢复、候选与凭据、跟随会话等），并新增：通用钱包 CNY/USD/EUR、负向极小金额、primary 缺失回退首行、无假进度条；通用套餐自定义 id/label、默认首个窗口、警示只作用进度条；设置页新供应商徽章/跟随选项/仅两种旧方言有行内选择器；样式表无色值硬编码、文字不使用警示色、次级辅助文字用 secondary、272px 宽度与单条金额摘要带约束；当日窗口重置时间显示到秒、到达重置边界自动绕过缓存刷新且不闪忙碌态、所有时间窗口指标不含 `$`（32 项）
+- `test/client.test.mjs`：用轻量 React hook 驱动器执行真实 `client.js`，覆盖原有两个供应商的全部交互（简洁悬停、272px 紧凑卡、两行式指标、手动刷新/失败保留旧数据/恢复、候选与凭据、跟随会话等），并新增：通用钱包 CNY/USD/EUR、负向极小金额、primary 缺失回退首行、无假进度条；通用套餐自定义 id/label、默认首个窗口、警示只作用进度条；设置页新供应商徽章/跟随选项/仅两种旧方言有行内选择器；样式表无色值硬编码、文字不使用警示色、次级辅助文字用 secondary、272px 宽度与单条金额摘要带约束；当日窗口重置时间显示到秒、到达重置边界自动绕过缓存刷新且不闪忙碌态、所有时间窗口指标不含 `$`；重置时间格式设置持久化、倒计时每秒刷新、中性包名/组件 id/请求路由与旧偏好键迁移（35 项）
 
 ### 安装 / 更新
 
 在已开启本地插件管理的 DSH 会话里：
 
 1. 先取得源码：私有仓库需要已登录的 Git 凭据，可用 `gh repo clone Gutouoff/dsh-ai-usage-monitor`；仓库公开后也可直接 `git clone https://github.com/Gutouoff/dsh-ai-usage-monitor.git`。
-2. 若旧的同名包仍指向别处，先 `plugin_manager remove_bundle target="@local/opencode-go-quota"`。
+2. 若旧的同名包仍指向别处，先 `plugin_manager remove_bundle target="@local/ai-usage-monitor"`。
 3. `plugin_manager install_bundle target="<克隆下来的 dsh-ai-usage-monitor 本地目录>"`。
-4. 用 `plugin_manager list_plugins` 或运行时 `cordis_inspect` 确认 `include:opencode-go-quota` 的 `fiberPhase` 为 `active`。
+4. 用 `plugin_manager list_plugins` 或运行时 `cordis_inspect` 确认 `include:ai-usage-monitor` 的 `fiberPhase` 为 `active`。
 
 也可以在 **插件 → 添加插件** 中选择本目录（需先移除同名旧包）。包内 `files` 只包含运行所需文件。
 

@@ -1,5 +1,5 @@
 /**
- * Client half of @local/opencode-go-quota.
+ * Client half of @local/ai-usage-monitor.
  *
  * The control follows whichever provider the profile config actually declares
  * (the Host reads that from `settings.describe()`), not a hardcoded name:
@@ -19,16 +19,17 @@
  */
 
 window.__ModuleLoader__.load({
-  id: '@local/opencode-go-quota',
+  id: '@local/ai-usage-monitor',
   factory(require) {
     const React = require('react')
     const h = React.createElement
 
-    const PROVIDERS_ENDPOINT = '/api/opencode-go-quota/providers'
-    const USAGE_ENDPOINT = '/api/opencode-go-quota/usage'
-    const STAT_ID = 'opencode-go-quota'
-    const TIP_ID = 'opencode-go-quota-tip'
-    const PREFS_KEY = 'opencode-go-quota.prefs'
+    const PROVIDERS_ENDPOINT = '/api/ai-usage-monitor/providers'
+    const USAGE_ENDPOINT = '/api/ai-usage-monitor/usage'
+    const STAT_ID = 'ai-usage-monitor'
+    const TIP_ID = 'ai-usage-monitor-tip'
+    const PREFS_KEY = 'ai-usage-monitor.prefs'
+    const LEGACY_PREFS_KEY = 'opencode-go-quota.prefs'
     const FALLBACK_LABEL = '用量监控'
     const KIND_OPENCODE = 'opencode-go'
     const KIND_VERCEL = 'vercel-ai-gateway'
@@ -76,13 +77,21 @@ window.__ModuleLoader__.load({
       { id: 'total_used', label: '累计已用' },
       { id: 'token_pass', label: 'Token Pass 余额' },
     ]
-    const DEFAULTS = { enabled: true, inline: 'rolling', inlineByKind: {}, refreshMs: 60_000, follow: 'current' }
+    const DEFAULTS = {
+      enabled: true,
+      inline: 'rolling',
+      inlineByKind: {},
+      refreshMs: 60_000,
+      follow: 'current',
+      resetDisplay: 'absolute',
+    }
 
     /* ---------------------------------------------------------------- prefs */
 
     function readPrefs() {
       try {
-        const raw = window.localStorage.getItem(PREFS_KEY)
+        // Read the pre-rename key once so existing per-provider choices survive the rename.
+        const raw = window.localStorage.getItem(PREFS_KEY) || window.localStorage.getItem(LEGACY_PREFS_KEY)
         const parsed = raw ? JSON.parse(raw) : null
         return {
           ...DEFAULTS,
@@ -260,12 +269,21 @@ window.__ModuleLoader__.load({
       return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}%`
     }
 
-    function formatReset(iso) {
+    function formatReset(iso, display = 'absolute', nowMs = Date.now()) {
       if (!iso) return ''
       const date = new Date(iso)
       if (Number.isNaN(date.getTime())) return ''
       const pad = (value) => String(value).padStart(2, '0')
-      const now = new Date()
+      if (display === 'countdown') {
+        const remaining = date.getTime() - nowMs
+        if (remaining <= 0) return '即将重置'
+        const totalSeconds = Math.max(1, Math.ceil(remaining / 1000))
+        const hours = Math.floor(totalSeconds / 3600)
+        const minutes = Math.floor((totalSeconds % 3600) / 60)
+        const seconds = totalSeconds % 60
+        return `还有 ${String(hours).padStart(2, '0')}:${pad(minutes)}:${pad(seconds)} 重置`
+      }
+      const now = new Date(nowMs)
       const sameYear = date.getFullYear() === now.getFullYear()
       const sameDay = sameYear
         && date.getMonth() === now.getMonth()
@@ -655,6 +673,21 @@ window.__ModuleLoader__.load({
 
         ...inlineRows,
 
+        h(Row, {
+          label: '重置时间显示',
+          stack: true,
+          hint: '卡片中每个时间窗口的重置时间：可选具体时刻（重置于 21:01:22）或实时倒计时（还有 11:45:14 重置）；示例时间仅表示格式。',
+        },
+        h(Segmented, {
+          label: '重置时间显示',
+          value: current.resetDisplay === 'countdown' ? 'countdown' : 'absolute',
+          options: [
+            { value: 'absolute', label: '重置于 21:01:22' },
+            { value: 'countdown', label: '还有 11:45:14 重置' },
+          ],
+          onChange: (value) => setPrefs({ resetDisplay: value }),
+        })),
+
         h(Row, { label: '刷新间隔', hint: '宿主侧另有 30 秒缓存，频繁刷新不会真的频繁请求上游。' },
             h(Segmented, {
               label: '刷新间隔',
@@ -742,12 +775,12 @@ window.__ModuleLoader__.load({
     }
 
     /** One compact metric row: label and reset on the top line, value right, slim track beneath. */
-    function UsageMeter({ row }) {
+    function UsageMeter({ row, resetDisplay, nowMs }) {
       const clamped = typeof row.percent === 'number' && Number.isFinite(row.percent)
         ? Math.max(0, Math.min(100, row.percent))
         : 0
       const tone = toneTextClass(row.tone)
-      const resetText = row.resetsAt ? formatReset(row.resetsAt) : ''
+      const resetText = row.resetsAt ? formatReset(row.resetsAt, resetDisplay, nowMs) : ''
       return h('div', { className: `ogq-metric${tone ? ` ${tone}` : ''}` },
         h('div', { className: 'ogq-metric-head' },
           h('span', { className: 'ogq-metric-label' }, row.label),
@@ -771,10 +804,20 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false)
       const [tick, setTick] = React.useState(0)
       const [scheduleTick, setScheduleTick] = React.useState(0)
+      const [nowMs, setNowMs] = React.useState(() => Date.now())
       const forceRef = React.useRef(false)
       const boundaryRef = React.useRef(false)
       const rootRef = React.useRef(null)
       const lastGoodRef = React.useRef(null)
+      const resetDisplay = current.resetDisplay === 'countdown' ? 'countdown' : 'absolute'
+
+      // Countdown mode ticks once a second; absolute mode adds no timer.
+      React.useEffect(() => {
+        if (resetDisplay !== 'countdown') return undefined
+        setNowMs(Date.now())
+        const ticker = window.setInterval(() => setNowMs(Date.now()), 1000)
+        return () => window.clearInterval(ticker)
+      }, [resetDisplay])
 
       React.useEffect(() => {
         let alive = true
@@ -1012,7 +1055,7 @@ window.__ModuleLoader__.load({
         }
         if (usageRows.length > 0) {
           content.push(h('div', { key: 'metrics', className: 'ogq-metrics' },
-            usageRows.map((row) => h(UsageMeter, { key: row.id, row }))))
+            usageRows.map((row) => h(UsageMeter, { key: row.id, row, resetDisplay, nowMs }))))
         }
         if (walletRows.length > 0) {
           content.push(h('dl', { key: 'wallet', className: 'ogq-wallet' },
@@ -1052,13 +1095,13 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => {
           const tag = document.createElement('style')
-          tag.dataset.opencodeGoQuota = 'true'
+          tag.dataset.aiUsageMonitor = 'true'
           tag.textContent = CSS
           document.head.appendChild(tag)
           return () => {
             tag.remove()
           }
-        }, 'opencode-go-quota styles')
+        }, 'ai-usage-monitor styles')
 
         ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
           name: 'conversation.composer.dock',

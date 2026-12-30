@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 
 const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-const PREFS_KEY = 'opencode-go-quota.prefs'
+const PREFS_KEY = 'ai-usage-monitor.prefs'
 
 function flattenText(node) {
   if (node === null || node === undefined || typeof node === 'boolean') return ''
@@ -77,14 +77,16 @@ function sameDeps(previous, next) {
 }
 
 /** Load the real client module in a sandbox and return its slot registrations. */
-function loadClient({ meta, usage, prefs }) {
+function loadClient({ meta, usage, prefs, prefsKey = PREFS_KEY }) {
   const storage = new Map()
-  if (prefs !== undefined) storage.set(PREFS_KEY, JSON.stringify(prefs))
+  if (prefs !== undefined) storage.set(prefsKey, JSON.stringify(prefs))
   const calls = []
   let definition
   let currentMeta = meta
   let currentUsage = usage
   let styles = ''
+  const intervals = new Map()
+  let nextIntervalId = 1
 
   const makeEmitter = () => {
     const listeners = new Map()
@@ -107,11 +109,11 @@ function loadClient({ meta, usage, prefs }) {
   const fakeFetch = async (input, init) => {
     const url = String(input)
     calls.push({ url, init })
-    if (url === '/api/opencode-go-quota/providers') {
+    if (url === '/api/ai-usage-monitor/providers') {
       if (currentMeta === null) return { ok: false, status: 503, json: async () => ({ ok: false }) }
       return { ok: true, status: 200, json: async () => currentMeta }
     }
-    if (url.startsWith('/api/opencode-go-quota/usage')) {
+    if (url.startsWith('/api/ai-usage-monitor/usage')) {
       if (currentUsage === null) return { ok: false, status: 503, json: async () => ({ ok: false }) }
       const body = typeof currentUsage === 'function' ? currentUsage(url) : currentUsage
       return { ok: true, status: 200, json: async () => body }
@@ -140,8 +142,12 @@ function loadClient({ meta, usage, prefs }) {
         getItem(key) { return storage.has(key) ? storage.get(key) : null },
         setItem(key, value) { storage.set(key, String(value)) },
       },
-      setInterval() { return 1 },
-      clearInterval() {},
+      setInterval(callback, delay) {
+        const id = nextIntervalId++
+        intervals.set(id, { callback, delay })
+        return id
+      },
+      clearInterval(id) { intervals.delete(id) },
       setTimeout(callback, delay) { return setTimeout(callback, delay) },
       clearTimeout(id) { clearTimeout(id) },
       addEventListener: windowEvents.addEventListener,
@@ -154,7 +160,7 @@ function loadClient({ meta, usage, prefs }) {
   }
   vm.runInNewContext(source, sandbox, { filename: 'client.js' })
   assert.ok(definition, 'client module registered itself with ModuleLoader')
-  assert.equal(definition.id, '@local/opencode-go-quota')
+  assert.equal(definition.id, '@local/ai-usage-monitor')
 
   function createElement(type, props, ...children) {
     const merged = { ...(props || {}), children: children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false && child !== true) }
@@ -282,6 +288,7 @@ function loadClient({ meta, usage, prefs }) {
     storage,
     document,
     get styles() { return styles },
+    intervals,
     windowEvents,
     documentEvents,
     setData(nextMeta, nextUsage) {
@@ -453,7 +460,7 @@ const MINIMAX_USAGE = {
   fetchedAt: 5,
 }
 
-const isTrigger = (node) => node.type === 'button' && node.props['data-composer-stat'] === 'opencode-go-quota'
+const isTrigger = (node) => node.type === 'button' && node.props['data-composer-stat'] === 'ai-usage-monitor'
 
 test('client: Vercel AI shows the API-derived 5-hour usage inline; hover is compact and click opens the structured card', async () => {
   const client = loadClient({ meta: META_VERCEL, usage: TOKEN_PASS_USAGE })
@@ -467,7 +474,7 @@ test('client: Vercel AI shows the API-derived 5-hour usage inline; hover is comp
     assert.ok(byClass(trigger, 'ogq-ring-fill'), 'non-zero usage draws the ring fill')
     assert.equal(trigger.props['aria-label'], 'Vercel AI 用量 27%，点击查看详情')
     assert.equal(trigger.props['aria-busy'], false)
-    assert.ok(client.calls.some((call) => call.url === '/api/opencode-go-quota/usage?provider=vercelai'))
+    assert.ok(client.calls.some((call) => call.url === '/api/ai-usage-monitor/usage?provider=vercelai'))
     assert.equal(findNode(view.tree, (node) => node.props.role === 'tooltip'), null, 'no tooltip before hover')
 
     trigger.props.onMouseEnter()
@@ -478,12 +485,12 @@ test('client: Vercel AI shows the API-derived 5-hour usage inline; hover is comp
     const pass = TOKEN_PASS_USAGE.credits.tokenPass
     const resetWindow = expectedReset(pass.window.resetsAt)
     const resetMonthly = expectedReset(pass.resetsAt)
-    assert.equal(tooltip.props.id, 'opencode-go-quota-tip')
+    assert.equal(tooltip.props.id, 'ai-usage-monitor-tip')
     assert.equal(flattenText(tooltip), '5 小时 27% · 月度 5.4%', 'hover is one concise summary line, not the whole detail sheet')
     assert.doesNotMatch(flattenText(tooltip), /重置于|网关余额|\$5\.00|Token Pass 余额/, 'dates and money detail wait for click')
     assert.equal(findNode(view.tree, (node) => node.props.role === 'dialog'), null, 'hovering alone does not open the detail card')
     const hoveredTrigger = findNode(view.tree, isTrigger)
-    assert.equal(hoveredTrigger.props['aria-describedby'], 'opencode-go-quota-tip')
+    assert.equal(hoveredTrigger.props['aria-describedby'], 'ai-usage-monitor-tip')
 
     trigger.props.onMouseLeave()
     trigger.props.onClick()
@@ -553,6 +560,62 @@ test('client: same-day reset times include seconds so a 23:38:49 boundary is not
   }
 })
 
+test('client: reset time display can be switched between absolute time and a live countdown', async () => {
+  const totalSeconds = 11 * 3600 + 45 * 60 + 14
+  const resetAt = new Date(Date.now() + (totalSeconds + 1) * 1000 + 500).toISOString()
+  const usage = {
+    ...TOKEN_PASS_USAGE,
+    fetchedAt: Date.now(),
+    credits: {
+      ...TOKEN_PASS_USAGE.credits,
+      tokenPass: {
+        ...TOKEN_PASS_USAGE.credits.tokenPass,
+        window: { ...TOKEN_PASS_USAGE.credits.tokenPass.window, percent: 15.1, used: 0.151, resetsAt: resetAt },
+      },
+    },
+  }
+
+  const absolute = loadClient({ meta: META_VERCEL, usage })
+  const absoluteView = await absolute.mount('conversation.composer.dock')
+  try {
+    findNode(absoluteView.tree, isTrigger).props.onClick()
+    await absoluteView.flush()
+    const dialog = findNode(absoluteView.tree, (node) => node.props.role === 'dialog')
+    const text = flattenText(byClass(allByClass(dialog, 'ogq-metric')[0], 'ogq-reset'))
+    assert.equal(text, expectedReset(resetAt), 'default remains the absolute reset time')
+    assert.ok(![...absolute.intervals.values()].some((interval) => interval.delay === 1000), 'absolute mode adds no once-per-second timer')
+  } finally {
+    absoluteView.unmount()
+  }
+
+  const countdown = loadClient({
+    meta: META_VERCEL,
+    usage,
+    prefs: { enabled: true, inline: 'rolling', refreshMs: 60000, follow: 'current', resetDisplay: 'countdown' },
+  })
+  const countdownView = await countdown.mount('conversation.composer.dock')
+  try {
+    findNode(countdownView.tree, isTrigger).props.onClick()
+    await countdownView.flush()
+    let dialog = findNode(countdownView.tree, (node) => node.props.role === 'dialog')
+    const first = flattenText(byClass(allByClass(dialog, 'ogq-metric')[0], 'ogq-reset'))
+    assert.match(first, /^还有 11:45:1[456] 重置$/, 'countdown uses the same HH:MM:SS shape as the setting example')
+    assert.ok(!first.includes('重置于'), 'countdown replaces the absolute wording')
+
+    const ticker = [...countdown.intervals.values()].find((interval) => interval.delay === 1000)
+    assert.ok(ticker, 'countdown registers a one-second ticker')
+    await new Promise((resolve) => setTimeout(resolve, 1150))
+    ticker.callback()
+    await countdownView.flush()
+    dialog = findNode(countdownView.tree, (node) => node.props.role === 'dialog')
+    const second = flattenText(byClass(allByClass(dialog, 'ogq-metric')[0], 'ogq-reset'))
+    assert.notEqual(second, first, 'the rendered countdown ticks without refetching usage')
+    assert.match(second, /^还有 11:45:1[345] 重置$/)
+  } finally {
+    countdownView.unmount()
+  }
+})
+
 test('client: a window reset triggers a quiet cache-bypassing refresh and replaces the old reading automatically', async () => {
   const soon = new Date(Date.now() + 200).toISOString()
   const nextWindowReset = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString()
@@ -610,7 +673,7 @@ test('client: a window reset triggers a quiet cache-bypassing refresh and replac
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.ok(forced >= 1, 'boundary refresh bypasses the Host cache with refresh=1')
-    assert.ok(client.calls.some((call) => call.url === '/api/opencode-go-quota/usage?provider=vercelai&refresh=1'))
+    assert.ok(client.calls.some((call) => call.url === '/api/ai-usage-monitor/usage?provider=vercelai&refresh=1'))
     const trigger = findNode(view.tree, isTrigger)
     assert.equal(flattenText(trigger), 'Vercel AI1%', 'new window reading replaces the old percentage without user action')
     assert.equal(trigger.props['aria-busy'], false, 'boundary refresh stays quiet instead of dimming the trigger')
@@ -870,7 +933,7 @@ test('client: passive hover stays quiet while the manual refresh button gives bu
     assert.equal(flattenText(refresh), '刷新中…')
     assert.ok(findNode(refresh, (node) => node.type === 'svg' && node.props.className.includes('ogq-spin')))
     assert.equal(dialog.props['aria-busy'], true)
-    assert.ok(client.calls.some((call) => call.url === '/api/opencode-go-quota/usage?provider=vercelai&refresh=1'))
+    assert.ok(client.calls.some((call) => call.url === '/api/ai-usage-monitor/usage?provider=vercelai&refresh=1'))
     assert.equal(flattenText(byClass(dialog, 'ogq-metric-value')), '27%', 'old data stays readable while refreshing')
 
     release()
@@ -905,17 +968,17 @@ test('client: Vercel AI explains a failed usage query on hover, focus, and scree
     await view.flush()
     let tooltip = findNode(view.tree, (node) => node.props.role === 'tooltip')
     assert.ok(tooltip, 'hovering an error state explains it without requiring a click')
-    assert.equal(tooltip.props.id, 'opencode-go-quota-tip')
+    assert.equal(tooltip.props.id, 'ai-usage-monitor-tip')
     assert.ok(tooltip.props.className.includes('ogq-tip-msg'))
     assert.match(flattenText(tooltip), /未配置 VERCELAI_API_KEY/)
-    assert.equal(findNode(view.tree, isTrigger).props['aria-describedby'], 'opencode-go-quota-tip')
+    assert.equal(findNode(view.tree, isTrigger).props['aria-describedby'], 'ai-usage-monitor-tip')
 
     findNode(view.tree, isTrigger).props.onMouseLeave()
     findNode(view.tree, isTrigger).props.onFocus()
     await view.flush()
     tooltip = findNode(view.tree, (node) => node.props.role === 'tooltip')
     assert.ok(tooltip, 'keyboard focus also exposes the explanation')
-    assert.equal(findNode(view.tree, isTrigger).props['aria-describedby'], 'opencode-go-quota-tip')
+    assert.equal(findNode(view.tree, isTrigger).props['aria-describedby'], 'ai-usage-monitor-tip')
 
     findNode(view.tree, isTrigger).props.onBlur()
     trigger.props.onClick()
@@ -1029,7 +1092,7 @@ test('client: OpenCode Go keeps percentage windows, hover summary, progress trac
     assert.equal(flattenText(trigger), 'OpenCode Go1%')
     assert.ok(byClass(trigger, 'ogq-ring'), 'OpenCode quota percentage uses the same native-style ring')
     assert.ok(!trigger.props.className.includes('ogq-warn'))
-    assert.equal(client.calls.filter((call) => call.url.startsWith('/api/opencode-go-quota/usage')).length, 1)
+    assert.equal(client.calls.filter((call) => call.url.startsWith('/api/ai-usage-monitor/usage')).length, 1)
 
     trigger.props.onMouseEnter()
     await view.flush()
@@ -1061,7 +1124,7 @@ test('client: OpenCode Go keeps percentage windows, hover summary, progress trac
     assert.equal(flattenText(refresh), '刷新')
     refresh.props.onClick()
     await view.flush()
-    assert.ok(client.calls.some((call) => call.url === '/api/opencode-go-quota/usage?provider=opencode-go&refresh=1'), 'the panel button bypasses the Host cache')
+    assert.ok(client.calls.some((call) => call.url === '/api/ai-usage-monitor/usage?provider=opencode-go&refresh=1'), 'the panel button bypasses the Host cache')
 
     const beforeRightClick = client.calls.filter((call) => call.url.includes('refresh=1')).length
     findNode(view.tree, isTrigger).props.onContextMenu({ preventDefault() {} })
@@ -1226,14 +1289,14 @@ test('client: follow-current prefers the session modelSelection projection over 
   })
   try {
     assert.equal(flattenText(findNode(view.tree, isTrigger)), 'Vercel AI$5.00', 'the composer selection wins over the default provider')
-    assert.ok(client.calls.some((call) => call.url === '/api/opencode-go-quota/usage?provider=vercelai'))
+    assert.ok(client.calls.some((call) => call.url === '/api/ai-usage-monitor/usage?provider=vercelai'))
     assert.ok(!client.calls.some((call) => call.url.includes('provider=opencode-go')), 'the default provider is not queried while the session uses Vercel')
 
     // Pick OpenCode Go inside the same session: the projection updates and the pill follows immediately.
     view.setProjection({ lastUsed: sessionVercel, next: sessionOpencode })
     await view.flush()
     assert.equal(flattenText(findNode(view.tree, isTrigger)), 'OpenCode Go1%')
-    assert.ok(client.calls.some((call) => call.url === '/api/opencode-go-quota/usage?provider=opencode-go'))
+    assert.ok(client.calls.some((call) => call.url === '/api/ai-usage-monitor/usage?provider=opencode-go'))
 
     // A newly clicked choice lives in projection.next while lastUsed still holds the previous route.
     view.setProjection({ lastUsed: sessionOpencode, next: sessionVercel })
@@ -1282,7 +1345,7 @@ test('client: unsupported providers remain hidden and issue no usage request', a
   const view = await client.mount('conversation.composer.dock')
   try {
     assert.equal(view.tree, null)
-    assert.equal(client.calls.some((call) => call.url.startsWith('/api/opencode-go-quota/usage')), false)
+    assert.equal(client.calls.some((call) => call.url.startsWith('/api/ai-usage-monitor/usage')), false)
   } finally {
     view.unmount()
   }
@@ -1296,7 +1359,7 @@ test('client: DeepSeek wallet renders CNY primary balance, a one-item hover prev
     assert.equal(flattenText(trigger), 'DeepSeek¥110.00')
     assert.equal(byClass(trigger, 'ogq-ring'), null, 'money never draws a percentage ring')
     assert.equal(trigger.props['aria-label'], 'DeepSeek 用量 ¥110.00，点击查看详情')
-    assert.ok(client.calls.some((call) => call.url === '/api/opencode-go-quota/usage?provider=deepseek'))
+    assert.ok(client.calls.some((call) => call.url === '/api/ai-usage-monitor/usage?provider=deepseek'))
 
     trigger.props.onMouseEnter()
     await view.flush()
@@ -1552,6 +1615,59 @@ test('client: settings discovery refreshes when the window regains focus', async
     assert.match(text, /OpenCode Go 行内显示/)
     assert.ok(labels.includes('累计已用'))
     assert.match(text, /Vercel AI 行内显示/)
+  } finally {
+    view.unmount()
+  }
+})
+
+test('client: settings expose reset time display modes and persist the choice under the neutral prefs key', async () => {
+  const client = loadClient({ meta: META_VERCEL, usage: TOKEN_PASS_USAGE })
+  const view = await client.mount('settings.plugins.tab')
+  try {
+    const group = findNode(view.tree, (node) => node.props.role === 'group' && node.props['aria-label'] === '重置时间显示')
+    assert.ok(group, 'settings have an accessible reset-time display group')
+    const buttons = findAll(group, (node) => node.type === 'button')
+    assert.deepEqual(buttons.map(flattenText), ['重置于 21:01:22', '还有 11:45:14 重置'])
+    assert.equal(buttons[0].props['aria-pressed'], true, 'absolute time stays the default')
+    assert.equal(buttons[1].props['aria-pressed'], false)
+
+    buttons[1].props.onClick()
+    await view.flush()
+    const saved = JSON.parse(client.storage.get(PREFS_KEY))
+    assert.equal(saved.resetDisplay, 'countdown')
+    assert.equal(client.storage.has('opencode-go-quota.prefs'), false, 'new choices are stored under the neutral key')
+    const updated = findNode(view.tree, (node) => node.props.role === 'group' && node.props['aria-label'] === '重置时间显示')
+    assert.equal(findAll(updated, (node) => node.type === 'button')[1].props['aria-pressed'], true)
+  } finally {
+    view.unmount()
+  }
+})
+
+test('identity: package, entry id and prefs are neutral, while preferences from the legacy key still load', async () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(pkg.name, '@local/ai-usage-monitor')
+  assert.doesNotMatch(pkg.name, /opencode/i)
+  const patch = fs.readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  assert.match(patch, /id: ai-usage-monitor\s*\n\s*name: '@local\/ai-usage-monitor'/)
+  assert.equal(JSON.parse(fs.readFileSync(new URL('../locale/zh.json', import.meta.url), 'utf8')).meta.title, 'AI 用量监控')
+
+  const legacy = loadClient({
+    meta: META_OPENCODE,
+    usage: QUOTA_USAGE,
+    prefsKey: 'opencode-go-quota.prefs',
+    prefs: {
+      enabled: true,
+      inline: 'rolling',
+      inlineByKind: { 'opencode-go': 'monthly' },
+      refreshMs: 60000,
+      follow: 'current',
+    },
+  })
+  const view = await legacy.mount('conversation.composer.dock')
+  try {
+    assert.equal(flattenText(findNode(view.tree, isTrigger)), 'OpenCode Go77%', 'per-provider choice stored before the rename still applies')
+    assert.ok(legacy.calls.some((call) => call.url === '/api/ai-usage-monitor/usage?provider=opencode-go'))
+    assert.equal(legacy.calls.some((call) => call.url.startsWith('/api/opencode-go-quota/')), false)
   } finally {
     view.unmount()
   }

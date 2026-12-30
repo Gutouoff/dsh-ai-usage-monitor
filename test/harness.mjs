@@ -1,5 +1,5 @@
 /**
- * Test harness for the host half of @local/opencode-go-quota.
+ * Test harness for the host half of @local/ai-usage-monitor.
  *
  * The plugin is exercised as a black box: `apply()` is called with a fake
  * cordis context, the routes it registers are mounted on a real

@@ -1,5 +1,5 @@
 /**
- * Host half of @local/opencode-go-quota.
+ * Host half of @local/ai-usage-monitor.
  *
  * Nothing here is hardcoded to one project's key: the provider list is read
  * from the live profile config (`settings.describe()` — any entry whose value
@@ -17,10 +17,10 @@
  * Other providers on the installed pi-ai catalog are left unsupported rather
  * than fabricated. See README for the complete official-list audit.
  *
- *   GET /api/opencode-go-quota/providers
+ *   GET /api/ai-usage-monitor/providers
  *     -> { ok, current: { provider, model }, providers: [{ id, displayName,
  *          kind, credentialRef, models }] }
- *   GET /api/opencode-go-quota/usage[?provider=<id>&refresh=1]
+ *   GET /api/ai-usage-monitor/usage[?provider=<id>&refresh=1]
  *     -> { ok: true, kind: 'quota', periods: [...], fetchedAt }
  *      | { ok: true, kind: 'credits', credits: { balance, totalUsed, currency,
  *          tokenPass }, fetchedAt }
@@ -53,7 +53,7 @@ const PERIOD_IDS = ['rolling', 'weekly', 'monthly']
 const CACHE_MS = 30_000
 const TIMEOUT_MS = 8_000
 
-export const name = 'opencode-go-quota'
+export const name = 'ai-usage-monitor'
 export const inject = ['credentials', 'webServer', 'settings', 'agentDefaultModel']
 
 const usageCache = new Map()
@@ -935,7 +935,7 @@ function send(res, status, body) {
 export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
-    path: '/api/opencode-go-quota/providers',
+    path: '/api/ai-usage-monitor/providers',
     handler: (req, res) => {
       try {
         const entries = collectProviderEntries(ctx)
@@ -958,11 +958,11 @@ export function apply(ctx) {
         send(res, 200, { ok: false, error: 'internal', message: String((error && error.message) || error) })
       }
     },
-  }), 'opencode-go-quota providers route')
+  }), 'ai-usage-monitor providers route')
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
-    path: '/api/opencode-go-quota/usage',
+    path: '/api/ai-usage-monitor/usage',
     handler: (req, res) => {
       let providerId = ''
       let force = false
@@ -978,5 +978,5 @@ export function apply(ctx) {
         (error) => send(res, 200, { ok: false, error: 'internal', message: String((error && error.message) || error) }),
       )
     },
-  }), 'opencode-go-quota usage route')
+  }), 'ai-usage-monitor usage route')
 }
