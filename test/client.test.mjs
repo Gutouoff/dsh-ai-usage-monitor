@@ -242,7 +242,7 @@ function loadClient({ meta, usage, prefs, prefsKey = PREFS_KEY }) {
           dirty = false
           cursor = 0
           scheduledEffects = []
-          tree = Component({ useProjection, sessionId: 'session-test' })
+          tree = Component({ useProjection, sessionId: 'session-test', ...(options.props || {}) })
           for (const { hook, effect } of scheduledEffects) {
             if (typeof hook.cleanup === 'function') hook.cleanup()
             const cleanup = effect()
@@ -1471,7 +1471,7 @@ test('client: generic subscription quota supports custom ids/labels, defaults to
 
 test('client: settings list new supported providers with their real badge, but only offer inline choices for configurable kinds', async () => {
   const client = loadClient({ meta: META_DEEPSEEK, usage: DEEPSEEK_WALLET_USAGE })
-  const view = await client.mount('settings.plugins.tab')
+  const view = await client.mount('plugins.bundle.settings')
   try {
     const text = flattenText(view.tree)
     for (const expected of [
@@ -1507,7 +1507,7 @@ test('client: settings page configures inline metrics for both integrations inde
     usage: CREDITS_USAGE,
     prefs: { enabled: true, inline: 'rolling', refreshMs: 60000, follow: 'current' },
   })
-  const view = await client.mount('settings.plugins.tab')
+  const view = await client.mount('plugins.bundle.settings')
   try {
     const text = flattenText(view.tree)
     assert.match(text, /AI 用量监控/)
@@ -1554,7 +1554,7 @@ test('client: settings page configures inline metrics for both integrations inde
 
 test('client: settings page keeps both providers configurable when the default is OpenCode Go', async () => {
   const client = loadClient({ meta: META_OPENCODE, usage: QUOTA_USAGE })
-  const view = await client.mount('settings.plugins.tab')
+  const view = await client.mount('plugins.bundle.settings')
   try {
     const text = flattenText(view.tree)
     assert.match(text, /Vercel AI 行内显示/)
@@ -1573,7 +1573,7 @@ test('client: settings page keeps both providers configurable when the default i
 
 test('client: settings discovery failure hides metric choices and offers a working retry', async () => {
   const client = loadClient({ meta: null, usage: CREDITS_USAGE })
-  const view = await client.mount('settings.plugins.tab')
+  const view = await client.mount('plugins.bundle.settings')
   try {
     let text = flattenText(view.tree)
     assert.match(text, /读取供应商配置失败/)
@@ -1600,7 +1600,7 @@ test('client: settings discovery failure hides metric choices and offers a worki
 test('client: settings discovery refreshes when the window regains focus', async () => {
   const onlyVercel = { ...META_VERCEL, providers: [VERCEL] }
   const client = loadClient({ meta: onlyVercel, usage: CREDITS_USAGE })
-  const view = await client.mount('settings.plugins.tab')
+  const view = await client.mount('plugins.bundle.settings')
   try {
     let labels = findAll(view.tree, (node) => node.type === 'button').map(flattenText)
     assert.ok(labels.includes('累计已用'))
@@ -1622,7 +1622,7 @@ test('client: settings discovery refreshes when the window regains focus', async
 
 test('client: settings expose reset time display modes and persist the choice under the neutral prefs key', async () => {
   const client = loadClient({ meta: META_VERCEL, usage: TOKEN_PASS_USAGE })
-  const view = await client.mount('settings.plugins.tab')
+  const view = await client.mount('plugins.bundle.settings')
   try {
     const group = findNode(view.tree, (node) => node.props.role === 'group' && node.props['aria-label'] === '重置时间显示')
     assert.ok(group, 'settings have an accessible reset-time display group')
@@ -1640,6 +1640,28 @@ test('client: settings expose reset time display modes and persist the choice un
     assert.equal(findAll(updated, (node) => node.type === 'button')[1].props['aria-pressed'], true)
   } finally {
     view.unmount()
+  }
+})
+
+test('client: bundle settings render only for the ai-usage-monitor bundle subject', async () => {
+  const client = loadClient({ meta: META_VERCEL, usage: TOKEN_PASS_USAGE })
+  const foreign = await client.mount('plugins.bundle.settings', {
+    props: { subject: { kind: 'bundle', pkg: { name: '@local/token-stats', enabled: true, rows: [] } } },
+  })
+  try {
+    assert.equal(foreign.tree, null, 'another bundle settings page receives nothing from this plugin')
+    assert.equal(client.calls.length, 0, 'foreign bundle does not even trigger provider discovery')
+  } finally {
+    foreign.unmount()
+  }
+  const own = await client.mount('plugins.bundle.settings', {
+    props: { subject: { kind: 'bundle', pkg: { name: '@local/ai-usage-monitor', enabled: true, rows: [] } } },
+  })
+  try {
+    assert.ok(own.tree)
+    assert.match(flattenText(own.tree), /重置时间显示/)
+  } finally {
+    own.unmount()
   }
 })
 

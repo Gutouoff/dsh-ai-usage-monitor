@@ -26,6 +26,7 @@ window.__ModuleLoader__.load({
 
     const PROVIDERS_ENDPOINT = '/api/ai-usage-monitor/providers'
     const USAGE_ENDPOINT = '/api/ai-usage-monitor/usage'
+    const PACKAGE_NAME = '@local/ai-usage-monitor'
     const STAT_ID = 'ai-usage-monitor'
     const TIP_ID = 'ai-usage-monitor-tip'
     const PREFS_KEY = 'ai-usage-monitor.prefs'
@@ -570,12 +571,17 @@ window.__ModuleLoader__.load({
         children)
     }
 
-    function SettingsPage() {
+    function SettingsPage({ subject } = {}) {
+      // DSH 0.4 renders plugins.bundle.settings for every bundle page; only
+      // contribute to our own bundle. Tests mount the page without a subject.
+      const applies = subject === undefined
+        || Boolean(subject && subject.kind === 'bundle' && subject.pkg && subject.pkg.name === PACKAGE_NAME)
       const current = usePrefs()
       const [meta, setMeta] = React.useState(undefined)
       const [attempt, setAttempt] = React.useState(0)
 
       React.useEffect(() => {
+        if (!applies) return undefined
         let alive = true
         const load = () => {
           readProviders().then((body) => { if (alive) setMeta(body === null ? null : body) })
@@ -590,8 +596,9 @@ window.__ModuleLoader__.load({
           window.removeEventListener('focus', onWake)
           document.removeEventListener('visibilitychange', onVisibility)
         }
-      }, [attempt])
+      }, [attempt, applies])
 
+      if (!applies) return null
       const providers = meta && Array.isArray(meta.providers) ? meta.providers : []
       const supported = providers.filter((provider) => isSupportedKind(provider.kind))
       const selection = meta && meta.current ? meta.current : null
@@ -1109,9 +1116,9 @@ window.__ModuleLoader__.load({
           order: 100,
         }, QuotaControl))
 
-        // Settings live inside 设置 → 插件 as a tab, not as a top-level nav page.
-        ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register({
-          name: 'settings.plugins.tab',
+        // DSH 0.4 renders bundle-scoped settings on the plugin's own Settings tab.
+        ctx.slots.inject('plugins.bundle.settings', () => ctx.slots.register({
+          name: 'plugins.bundle.settings',
           id: STAT_ID,
           order: 20,
           label: 'AI 用量',
